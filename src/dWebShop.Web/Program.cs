@@ -72,6 +72,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 app.UseStatusCodePagesWithReExecute("/not-found");
+app.UseContentSecurityPolicy();
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -92,7 +93,9 @@ if (!string.IsNullOrWhiteSpace(sharedUploads))
 app.MapStaticAssets();
 app.MapOgImage();
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    // frame-ancestors is part of our own CSP (SecurityHeaders.cs); stop Blazor
+    // from sending a second, frame-ancestors-only CSP header.
+    .AddInteractiveServerRenderMode(o => o.ContentSecurityFrameAncestorsPolicy = null);
 
 // Logout endpoint — GET so Blazor interactive components can navigate to it directly
 app.MapGet("/logout", async (SignInManager<ApplicationUser> signInManager) =>

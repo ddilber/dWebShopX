@@ -47,7 +47,7 @@
             {
                 <article class="asg-prow">
                     <div class="asg-ph" style="height:360px;padding:0;overflow:hidden;">
-                        <img src="@proj.Img" alt="@proj.Title" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none'" />
+                        <img src="@proj.Img" alt="@proj.Title" style="width:100%;height:100%;object-fit:cover;display:block;" data-img-fallback="hide" />
                     </div>
                     <div class="meta">
                         <span>@proj.Kind / @((i + 1).ToString("D3"))</span>
