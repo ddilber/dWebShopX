@@ -5,6 +5,7 @@
 @using dWebShop.Web.Services
 @inject IMediator Mediator
 @inject ShopCatalogService Catalog
+@inject PageStatus PageStatus
 
 @if (_item == null)
 {
@@ -24,7 +25,7 @@
 else
 {
     <PageTitle>@_item.Title — A&amp;S GIFIKS</PageTitle>
-    var _canonical = $"https://asgifiks.ba/brands/{BrandSlug}/inspiracija/{ArticleSlug}";
+    var _canonical = SiteUrl.Canonical($"/brands/{_item.BrandSlug}/inspiracija/{_item.Slug}");
     var _metaTitle = string.IsNullOrWhiteSpace(_item.MetaTitle) ? _item.Title : _item.MetaTitle;
     var _metaDesc = string.IsNullOrWhiteSpace(_item.MetaDescription) ? _item.Lede : _item.MetaDescription;
     var _ogImagePath = !string.IsNullOrWhiteSpace(_item.OgImage) ? _item.OgImage
@@ -350,22 +351,17 @@ else
     private record BodyGroup(List<InspirationSectionDto> Sections) : SectionGroup;
     private record SplitGroup(InspirationSectionDto Section) : SectionGroup;
 
-    private static readonly IReadOnlyDictionary<string, string> BrandNames = new Dictionary<string, string>
-    {
-        ["sto"]    = "STO",
-        ["xypex"]  = "XYPEX",
-        ["cortec"] = "CORTEC",
-        ["manorteq"] = "MANORTEQ",
-    };
-
     protected override async Task OnParametersSetAsync()
     {
-        var brand = BrandSlug?.ToLower() ?? "";
-        BrandNames.TryGetValue(brand, out var name);
-        _brandName = name ?? brand.ToUpper();
+        var brand = BrandSlug?.ToLowerInvariant() ?? "";
+        _brandName = dWebShop.Web.Components.Pages.Public.BrandDetail.FindBrandName(brand) ?? brand.ToUpperInvariant();
 
         _item = await Mediator.Send(new GetInspirationBySlugQuery(brand, ArticleSlug ?? ""));
-        if (_item == null) return;
+        if (_item is null)
+        {
+            PageStatus.NotFound();
+            return;
+        }
 
         _typeInfo = InspirationData.Types[_item.ContentType];
         _groups = BuildGroups(_item.Sections);

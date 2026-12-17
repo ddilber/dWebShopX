@@ -1,5 +1,6 @@
 @page "/aktualnosti/{slug}"
 @layout MainLayout
+@inject dWebShop.Web.Services.PageStatus PageStatus
 @using dWebShop.Application.Features.Blog.Queries
 @inject IMediator Mediator
 
@@ -20,7 +21,7 @@
 }
 else
 {
-    var canonical = $"https://asgifiks.ba/aktualnosti/{_post.Slug}";
+    var canonical = SiteUrl.Canonical($"/aktualnosti/{_post.Slug}");
     var title = string.IsNullOrWhiteSpace(_post.MetaTitle) ? _post.Title : _post.MetaTitle;
     var description = string.IsNullOrWhiteSpace(_post.MetaDescription)
         ? Seo.PlainText(string.IsNullOrWhiteSpace(_post.Summary) ? _post.Content : _post.Summary, 200)
@@ -141,6 +142,8 @@ else
     protected override async Task OnParametersSetAsync()
     {
         _post = await Mediator.Send(new GetPostBySlugQuery(Slug));
+        if (_post is null)
+            PageStatus.NotFound();
     }
 
     private static string FormatDate(DateTime? date) =>

@@ -52,6 +52,13 @@ public static class ShopCategoryExtensions
         return null;
     }
 
+    // How many categories in the tree carry this name. The STO tree reuses
+    // names like "Temeljni premazi" under many parents; pages use this to
+    // tell such categories apart in titles and headings.
+    public static int CountByName(this IEnumerable<ShopCategoryVm> roots, string name) =>
+        roots.Sum(c => (string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                       + c.Children.CountByName(name));
+
     // Returns the category's own slug plus every descendant's slug. Used by
     // the brand listing's category filter so picking a parent category also
     // matches products that sit under any of its children.

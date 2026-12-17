@@ -5,23 +5,26 @@
 @using dWebShop.Application.Features.Inspirations.Queries
 @using dWebShop.Domain.Entities.Inspirations
 @inject IMediator Mediator
+@inject dWebShop.Web.Services.PageStatus PageStatus
 
-<PageTitle>Inspiracija &amp; informacije · @_brandName — A&amp;S GIFIKS</PageTitle>
-<HeadContent>
-    <link rel="canonical" href="@($"https://asgifiks.ba/brands/{BrandSlug}/inspiracija")" />
-    <meta name="description" content="@($"Inspiracija, reference i kolekcije za {_brandName} sistem — članci, realizirani projekti i sistemska rješenja od ASGifiks.")" />
-    <meta property="og:title" content="@($"Inspiracija · {_brandName} — A&S GIFIKS")" />
-    <meta property="og:url" content="@($"https://asgifiks.ba/brands/{BrandSlug}/inspiracija")" />
-    @Seo.OgImageTags(null, _brandName)
-</HeadContent>
+@if (!_notFound)
+{
+    var canonical = SiteUrl.Canonical($"/brands/{BrandSlug?.ToLowerInvariant()}/inspiracija");
+    <PageTitle>Inspiracija &amp; informacije · @_brandName — A&amp;S GIFIKS</PageTitle>
+    <HeadContent>
+        <link rel="canonical" href="@canonical" />
+        <meta name="description" content="@($"Inspiracija, reference i kolekcije za {_brandName} sistem — članci, realizirani projekti i sistemska rješenja od ASGifiks.")" />
+        <meta property="og:title" content="@($"Inspiracija · {_brandName} — A&S GIFIKS")" />
+        <meta property="og:url" content="@canonical" />
+        @Seo.OgImageTags(null, _brandName)
+    </HeadContent>
+}
 
 <div class="asg-page">
 
 @if (_notFound)
 {
-    <div style="padding:80px 48px;text-align:center;">
-        <p>Brand nije pronađen. <a href="/brands">Nazad na brendove</a></p>
-    </div>
+    <NotFound />
 }
 else if (_all.Count == 0)
 {
@@ -188,23 +191,17 @@ else
     private bool _notFound;
     private InspirationContentType? _filter = null;
 
-    private static readonly IReadOnlyDictionary<string, string> BrandNames = new Dictionary<string, string>
-    {
-        ["sto"]    = "STO",
-        ["xypex"]  = "XYPEX",
-        ["cortec"] = "CORTEC",
-        ["manorteq"] = "MANORTEQ",
-    };
-
     private IEnumerable<InspirationListItemDto> _visible =>
         _filter == null ? _all : _all.Where(x => x.ContentType == _filter);
 
     protected override async Task OnParametersSetAsync()
     {
-        var slug = BrandSlug?.ToLower() ?? "";
-        if (!BrandNames.TryGetValue(slug, out var name))
+        var slug = BrandSlug?.ToLowerInvariant() ?? "";
+        var name = dWebShop.Web.Components.Pages.Public.BrandDetail.FindBrandName(slug);
+        if (name is null)
         {
             _notFound = true;
+            PageStatus.NotFound();
             return;
         }
         _notFound = false;

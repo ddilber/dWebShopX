@@ -5,12 +5,12 @@ using dWebShop.Application.Features.Blog.Queries;
 using dWebShop.Application.Features.Brands.Queries;
 using dWebShop.Application.Features.Inspirations.Queries;
 using dWebShop.Application.Features.Products.Queries;
-using dWebShop.Domain.Entities.Products;
 using dWebShop.Domain.Entities.Users;
 using dWebShop.Infrastructure;
 using dWebShop.Infrastructure.Persistence;
 using dWebShop.Web;
 using dWebShop.Web.Components;
+using dWebShop.Web.Components.Pages.Public;
 using dWebShop.Web.Services;
 using MediatR;
 using Microsoft.AspNetCore.Identity;
@@ -38,6 +38,8 @@ builder.Services.AddInfrastructureServices(builder.Configuration);
 
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<ShopCatalogService>();
+builder.Services.AddScoped<PageStatus>();
+builder.Services.AddSingleton<SiteUrl>();
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -72,6 +74,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 app.UseStatusCodePagesWithReExecute("/not-found");
+PageStatus.UseForRequests(app);
 app.UseContentSecurityPolicy();
 
 app.UseAuthentication();
@@ -97,6 +100,20 @@ app.MapRazorComponents<App>()
     // from sending a second, frame-ancestors-only CSP header.
     .AddInteractiveServerRenderMode(o => o.ContentSecurityFrameAncestorsPolicy = null);
 
+foreach (var brand in BrandDetail.TechnicalGuideSlugs)
+{
+    app.MapMethods($"/{brand}", [HttpMethods.Get, HttpMethods.Head], (HttpRequest request) =>
+        Results.Redirect($"/brands/{brand}/vodic{request.QueryString}", permanent: true));
+}
+
+// Category slugs from the old import (temeljni-premazi0123...) were renamed to
+// parent-prefixed ones; keep the old shop URLs working with a 301.
+foreach (var (oldSlug, newSlug) in dWebShop.Domain.Constants.LegacyCategorySlugs.OldToNew)
+{
+    app.MapMethods($"/shop/{{brand}}/{oldSlug}", [HttpMethods.Get, HttpMethods.Head], (string brand, HttpRequest request) =>
+        Results.Redirect($"/shop/{Uri.EscapeDataString(brand)}/{newSlug}{request.QueryString}", permanent: true));
+}
+
 // Logout endpoint — GET so Blazor interactive components can navigate to it directly
 app.MapGet("/logout", async (SignInManager<ApplicationUser> signInManager) =>
 {
@@ -104,59 +121,59 @@ app.MapGet("/logout", async (SignInManager<ApplicationUser> signInManager) =>
     return Results.Redirect("/login");
 });
 
-app.MapGet("/sitemap.xml", async (IMediator mediator, IConfiguration config) =>
+app.MapGet("/sitemap.xml", async (IMediator mediator, ShopCatalogService catalog, SiteUrl siteUrl, CancellationToken ct) =>
 {
-    var baseUrl = (config["SiteUrl"] ?? "https://asgifiks.ba").TrimEnd('/');
-    var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
-
-    var entries = new List<(string Loc, string? LastMod, string ChangeFreq, string Priority)>
+    var paths = new HashSet<string>(StringComparer.Ordinal)
     {
-        ($"{baseUrl}/",          today, "weekly",  "1.0"),
-        ($"{baseUrl}/about",     today, "monthly", "0.6"),
-        ($"{baseUrl}/services",  today, "monthly", "0.8"),
-        ($"{baseUrl}/projects",  today, "monthly", "0.7"),
-        ($"{baseUrl}/brands",    today, "monthly", "0.8"),
-        ($"{baseUrl}/contact",   today, "yearly",  "0.5"),
-        ($"{baseUrl}/shop",      today, "weekly",  "0.9"),
-        ($"{baseUrl}/aktualnosti", today, "weekly", "0.7"),
-        ($"{baseUrl}/privacy",   today, "yearly",  "0.2"),
-        ($"{baseUrl}/terms",     today, "yearly",  "0.2"),
+        "/", "/about", "/services", "/projects", "/brands", "/contact",
+        "/shop", "/aktualnosti", "/privacy", "/terms"
     };
 
-    // Pull brands and products from the DB. If either query fails (e.g.
-    // first-run before initial migration), the catch below still emits a
-    // partial sitemap rather than 500ing the route.
     try
     {
-        var brands = await mediator.Send(new GetBrandsQuery());
+        var brands = await mediator.Send(new GetBrandsQuery(), ct);
         foreach (var brand in brands)
         {
-            entries.Add(($"{baseUrl}/brands/{brand.Slug}",             today, "monthly", "0.8"));
-            entries.Add(($"{baseUrl}/shop/{brand.Slug}",               today, "weekly",  "0.7"));
-            entries.Add(($"{baseUrl}/brands/{brand.Slug}/inspiracija", today, "weekly",  "0.6"));
+            paths.Add($"/shop/{brand.Slug}");
         }
 
-        var products = await mediator.Send(new GetProductsQuery(
-            StartIndex: 0,
-            Count: int.MaxValue,
-            Status: ProductStatus.Active));
-        foreach (var product in products.Items)
-            entries.Add(($"{baseUrl}/shop/p/{product.Slug}", today, "weekly", "0.7"));
+        var products = await mediator.Send(new GetShopSitemapProductsQuery(), ct);
+        foreach (var product in products)
+            paths.Add($"/shop/p/{product.Slug}");
+
+        var categoriesByBrand = await catalog.GetCategoriesByBrandAsync(ct);
+        var occupiedCategories = products.ToLookup(product => product.BrandId);
+        foreach (var brand in brands)
+        {
+            if (!categoriesByBrand.TryGetValue(brand.Slug, out var roots))
+                continue;
+
+            var categoryIds = occupiedCategories[brand.Id].SelectMany(product => product.CategoryIds).ToHashSet();
+            AddCategoryPaths(roots, brand.Slug, categoryIds);
+        }
     }
-    catch
+    catch (Exception ex) when (!ct.IsCancellationRequested)
     {
-        // Brands/products unavailable — skip those entries.
+        app.Logger.LogWarning(ex, "Sitemap catalogue entries are incomplete");
     }
+
+    foreach (var brand in BrandDetail.PublicSlugs)
+    {
+        paths.Add($"/brands/{brand}");
+        paths.Add($"/brands/{brand}/inspiracija");
+    }
+    foreach (var brand in BrandDetail.TechnicalGuideSlugs)
+        paths.Add($"/brands/{brand}/vodic");
 
     try
     {
-        var articles = await mediator.Send(new GetInspirationsQuery(Published: true));
+        var articles = await mediator.Send(new GetInspirationsQuery(Published: true), ct);
         foreach (var a in articles)
-            entries.Add(($"{baseUrl}/brands/{a.BrandSlug}/inspiracija/{a.Slug}", a.PublishedAt, "monthly", "0.6"));
+            paths.Add($"/brands/{a.BrandSlug}/inspiracija/{a.Slug}");
     }
-    catch
+    catch (Exception ex) when (!ct.IsCancellationRequested)
     {
-        // If the DB is unavailable, still serve a partial sitemap rather than 500.
+        app.Logger.LogWarning(ex, "Sitemap inspiration entries are unavailable");
     }
 
     try
@@ -166,14 +183,13 @@ app.MapGet("/sitemap.xml", async (IMediator mediator, IConfiguration config) =>
         var news = await mediator.Send(new GetPublishedPostsQuery(
             Page: 1,
             PageSize: int.MaxValue,
-            TagSlug: "aktualnosti"));
+            TagSlug: "aktualnosti"), ct);
         foreach (var post in news.Items)
-            entries.Add(($"{baseUrl}/aktualnosti/{post.Slug}",
-                post.CreatedDate?.ToString("yyyy-MM-dd"), "monthly", "0.6"));
+            paths.Add($"/aktualnosti/{post.Slug}");
     }
-    catch
+    catch (Exception ex) when (!ct.IsCancellationRequested)
     {
-        // Posts unavailable — skip those entries.
+        app.Logger.LogWarning(ex, "Sitemap news entries are unavailable");
     }
 
     using var ms = new MemoryStream();
@@ -191,14 +207,10 @@ app.MapGet("/sitemap.xml", async (IMediator mediator, IConfiguration config) =>
     {
         writer.WriteStartDocument();
         writer.WriteStartElement("urlset", "http://www.sitemaps.org/schemas/sitemap/0.9");
-        foreach (var (loc, lastMod, changeFreq, priority) in entries)
+        foreach (var path in paths.Order(StringComparer.Ordinal))
         {
             writer.WriteStartElement("url");
-            writer.WriteElementString("loc", loc);
-            if (!string.IsNullOrWhiteSpace(lastMod))
-                writer.WriteElementString("lastmod", lastMod);
-            writer.WriteElementString("changefreq", changeFreq);
-            writer.WriteElementString("priority", priority);
+            writer.WriteElementString("loc", siteUrl.Canonical(path));
             writer.WriteEndElement();
         }
         writer.WriteEndElement();
@@ -206,6 +218,21 @@ app.MapGet("/sitemap.xml", async (IMediator mediator, IConfiguration config) =>
     }
 
     return Results.Bytes(ms.ToArray(), "application/xml");
+
+    bool AddCategoryPaths(IEnumerable<ShopCategoryVm> categories, string brandSlug, HashSet<int> occupiedIds)
+    {
+        var hasProducts = false;
+        foreach (var category in categories)
+        {
+            var hasDescendantProducts = AddCategoryPaths(category.Children, brandSlug, occupiedIds);
+            if (hasDescendantProducts || occupiedIds.Contains(category.Id))
+            {
+                paths.Add($"/shop/{brandSlug}/{category.Slug}");
+                hasProducts = true;
+            }
+        }
+        return hasProducts;
+    }
 });
 
 app.Run();

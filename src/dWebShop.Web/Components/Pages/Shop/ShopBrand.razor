@@ -6,46 +6,51 @@
 @using dWebShop.Web.Services
 @using Microsoft.AspNetCore.Components.Web
 
-<PageTitle>@_title — Web Shop</PageTitle>
-
-@if (_brand is null)
+@if (_initialized && (_brand is null || (Cat is not null && _category is null)))
 {
-    <div class="asg-wrap" style="padding:80px 0">Brand nije pronađen.</div>
+    <NotFound />
 }
-else
+else if (_initialized && _brand is not null)
 {
-    var _canonical = _category is not null
-        ? $"https://asgifiks.ba/shop/{Brand}/{_category.Slug}"
-        : $"https://asgifiks.ba/shop/{Brand}";
-    var _metaDesc = _category is not null && !string.IsNullOrWhiteSpace(_category.Description)
-        ? _category.Description
-        : (!string.IsNullOrWhiteSpace(_brand.Tagline) ? _brand.Tagline : $"{_brand.Name} proizvodi — ASGifiks web shop.");
+    var brandPath = $"/shop/{_brand.Slug}";
+    var canonical = SiteUrl.Canonical(_category is null ? brandPath : $"{brandPath}/{_category.Slug}");
+    var seoTitle = _category is null ? _title : $"{_brand.Name} {_title} u BiH";
+    var description = _category?.Description;
+    if (string.IsNullOrWhiteSpace(description) && _brand.Slug == "sto" && _category?.Slug == "fasadne-obloge")
+        description = "STO fasadne obloge za objekte u BiH. Pri odabiru obloge uzmite u obzir podlogu, izloženost vremenskim uvjetima i željenu završnu obradu. Pregledajte proizvode i tehničke listove ili pošaljite upit za svoj projekt.";
+    if (string.IsNullOrWhiteSpace(description))
+        description = _category is null ? _brand.Tagline : $"Pogledajte {_brand.Name} proizvode iz kategorije {_title}. Tehnička podrška i ponude za projekte u BiH.";
+    var metaDescription = Seo.PlainText(description, 160);
 
+    <PageTitle>@seoTitle — A&amp;S GIFIKS</PageTitle>
     <HeadContent>
-        <link rel="canonical" href="@_canonical" />
-        <meta name="description" content="@_metaDesc" />
-        <meta property="og:title" content="@($"{_title} — Web Shop")" />
-        <meta property="og:description" content="@_metaDesc" />
-        <meta property="og:url" content="@_canonical" />
+        <link rel="canonical" href="@canonical" />
+        @if (!string.IsNullOrWhiteSpace(metaDescription))
+        {
+            <meta name="description" content="@metaDescription" />
+            <meta property="og:description" content="@metaDescription" />
+        }
+        <meta property="og:title" content="@seoTitle" />
+        <meta property="og:url" content="@canonical" />
         @Seo.OgImageTags(null, _title)
         @Seo.JsonLd(new JsonObject {
             ["@type"] = "CollectionPage",
             ["name"] = _title,
-            ["description"] = _metaDesc,
-            ["url"] = _canonical
+            ["description"] = metaDescription,
+            ["url"] = canonical
         })
         @Seo.JsonLd(new JsonObject {
             ["@type"] = "BreadcrumbList",
             ["itemListElement"] = new JsonArray(
                 new[] {
-                    (JsonNode)new JsonObject { ["@type"] = "ListItem", ["position"] = 1, ["name"] = "Web Shop", ["item"] = "https://asgifiks.ba/shop" },
-                    new JsonObject { ["@type"] = "ListItem", ["position"] = 2, ["name"] = _brand.Name, ["item"] = $"https://asgifiks.ba/shop/{Brand}" }
+                    (JsonNode)new JsonObject { ["@type"] = "ListItem", ["position"] = 1, ["name"] = "Web Shop", ["item"] = SiteUrl.Canonical("/shop") },
+                    new JsonObject { ["@type"] = "ListItem", ["position"] = 2, ["name"] = _brand.Name, ["item"] = SiteUrl.Canonical(brandPath) }
                 }
                 .Concat(_ancestors.Select((a, i) => (JsonNode)new JsonObject {
                     ["@type"] = "ListItem",
                     ["position"] = 3 + i,
                     ["name"] = a.Name,
-                    ["item"] = $"https://asgifiks.ba/shop/{Brand}/{a.Slug}"
+                    ["item"] = SiteUrl.Canonical($"{brandPath}/{a.Slug}")
                 }))
                 .ToArray()
             )
@@ -86,8 +91,12 @@ else
                     <div class="asg-eyebrow"><span class="dot"></span>
                         <span>@_brand.Name@(string.IsNullOrEmpty(_brand.Origin) ? "" : $" · {_brand.Origin}")</span>
                     </div>
-                    <h1 style="margin-top:12px">@(_category is not null ? _category.Name : $"{_brand.Name} proizvodi")</h1>
-                    <p class="asg-lede">@(_category is not null ? _category.Description : _brand.Tagline)</p>
+                    <h1 style="margin-top:12px">@_title</h1>
+                    <p class="asg-lede">@description</p>
+                    @if (_brand.Slug == "sto" && _category?.Slug == "fasadne-obloge")
+                    {
+                        <p><a href="/projects">Pogledajte izvedene fasade</a> · <a href="/contact">Zatražite ponudu</a></p>
+                    }
                 </div>
                 <div class="meta">
                     <div>@_filtered.Count @(_filtered.Count == 1 ? "proizvod" : "proizvoda")</div>
@@ -219,6 +228,7 @@ else
 
 @code {
     [Inject] ShopCatalogService Catalog { get; set; } = default!;
+    [Inject] PageStatus PageStatus { get; set; } = default!;
     [Inject] CurrentUser CurrentUser { get; set; } = default!;
     [Inject] PersistentComponentState ApplicationState { get; set; } = default!;
 
@@ -237,6 +247,7 @@ else
     private HashSet<string> _filterTags = [];
     private string _sortBy = "default";
     private bool _isLoggedIn;
+    private bool _initialized;
     private string _title = "Web Shop";
     private PersistingComponentStateSubscription _persistSubscription;
     private string _loadedKey = "";
@@ -256,6 +267,7 @@ else
         var key = $"brandpage:{Brand}:{Cat ?? ""}";
         if (key == _loadedKey) return;
         _loadedKey = key;
+        _initialized = false;
 
         _isLoggedIn = await CurrentUser.IsAuthenticatedAsync();
 
@@ -274,19 +286,24 @@ else
             _brand = brands.FirstOrDefault(b => string.Equals(b.Slug, Brand, StringComparison.OrdinalIgnoreCase));
 
             var categoriesByBrand = await Catalog.GetCategoriesByBrandAsync();
-            _cats = categoriesByBrand.GetValueOrDefault(Brand, []);
+            _cats = _brand is null ? [] : categoriesByBrand.GetValueOrDefault(_brand.Slug, []);
             _category = _cats.FindBySlug(Cat);
 
-            _baseProducts = _brand is null
+            _baseProducts = _brand is null || (Cat is not null && _category is null)
                 ? []
-                : (await Catalog.GetProductsAsync(brandSlug: Brand, categorySlug: Cat, partnerId: partnerId)).ToList();
+                : (await Catalog.GetProductsAsync(brandSlug: _brand.Slug, categorySlug: _category?.Slug, partnerId: partnerId)).ToList();
         }
 
+        if (_brand is null || (Cat is not null && _category is null))
+            PageStatus.NotFound();
+
         _ancestors = _cats.AncestorPath(Cat);
-        _title = _category?.Name ?? (_brand is not null ? $"{_brand.Name} proizvodi" : "Web Shop");
+        _title = _category is not null ? DistinctCategoryName(_category)
+            : _brand is not null ? $"{_brand.Name} proizvodi" : "Web Shop";
         _allTags = _baseProducts.SelectMany(p => p.Tags).Distinct().ToList();
         _filterTags.Clear();
         ApplyFilters();
+        _initialized = true;
     }
 
     private Task PersistState()
@@ -299,6 +316,20 @@ else
     }
 
     public void Dispose() => _persistSubscription.Dispose();
+
+    // A name used by several categories of this brand ("Temeljni premazi"
+    // sits under many STO systems) gets its parent added, so each page has
+    // its own title, heading and description instead of a duplicate one.
+    private string DistinctCategoryName(ShopCategoryVm category)
+    {
+        if (_cats.CountByName(category.Name) < 2 || _ancestors.Count < 2)
+            return category.Name;
+        var parent = _ancestors[^2];
+        var qualifier = string.Equals(parent.Name, category.Name, StringComparison.OrdinalIgnoreCase) && _ancestors.Count >= 3
+            ? $"{_ancestors[^3].Name} / {parent.Name}"
+            : parent.Name;
+        return $"{category.Name} ({qualifier})";
+    }
 
     private void ApplyFilters()
     {
