@@ -9,77 +9,62 @@
 @using Microsoft.AspNetCore.Components.Web
 
 
-<PageTitle>@(_product?.Name ?? "Proizvod") — Web Shop</PageTitle>
 @if (_product is not null)
 {
-    var _canonical = $"https://asgifiks.ba/shop/p/{_product.Slug}";
-    var _brandUrl = $"https://asgifiks.ba/brands/{_product.BrandSlug}";
-    var _catUrl = $"https://asgifiks.ba/shop/{_product.BrandSlug}/{_product.CategorySlug}";
-    var _ogImageRel = ShopFormatting.RealImageOrNull(_product.PrimaryImagePath);
+    <PageTitle>@_product.Name — Web Shop</PageTitle>
+    var canonical = SiteUrl.Canonical($"/shop/p/{_product.Slug}");
+    var description = Seo.PlainText(_product.Short, 160);
+    if (string.IsNullOrWhiteSpace(description))
+        description = Seo.PlainText(_product.Desc, 160);
+    var imagePath = ShopFormatting.RealImageOrNull(_product.PrimaryImagePath)
+        ?? _detail?.Images.Select(i => ShopFormatting.RealImageOrNull(i.Path)).FirstOrDefault(path => path is not null)
+        ?? _product.Skus.Select(sku => ShopFormatting.RealImageOrNull(sku.ImagePath)).FirstOrDefault(path => path is not null);
+    var breadcrumbs = new List<(string Name, string Path)> { ("Web Shop", "/shop") };
+    if (!string.IsNullOrWhiteSpace(_product.BrandSlug))
+    {
+        breadcrumbs.Add((string.IsNullOrWhiteSpace(_product.BrandName) ? _product.BrandSlug : _product.BrandName, $"/shop/{_product.BrandSlug}"));
+        if (!string.IsNullOrWhiteSpace(_product.CategorySlug))
+        {
+            breadcrumbs.Add((string.IsNullOrWhiteSpace(_product.CategoryName) ? _product.CategorySlug : _product.CategoryName,
+                $"/shop/{_product.BrandSlug}/{_product.CategorySlug}"));
+        }
+    }
+    breadcrumbs.Add((_product.Name, $"/shop/p/{_product.Slug}"));
 
     <HeadContent>
-        <link rel="canonical" href="@_canonical" />
-        <meta name="description" content="@Seo.PlainText(_product.Short, 160)" />
-        <meta property="og:title" content="@($"{_product.Name} — {_product.BrandName ?? _product.BrandSlug}")" />
-        <meta property="og:description" content="@Seo.PlainText(_product.Short, 200)" />
-        <meta property="og:url" content="@_canonical" />
-        <meta property="og:type" content="product" />
-        @Seo.OgImageTags(_ogImageRel, _product.Name)
-        @{
-            // Prices are quoted on request, so no figure is published here
-            // either — a price in the structured data would surface in search
-            // results even though the page itself never shows one.
-            var offers = _product.Skus.Count == 1
-                ? (JsonNode)new JsonObject {
-                    ["@type"] = "Offer",
-                    ["url"] = _canonical,
-                    ["priceCurrency"] = "BAM",
-                    ["availability"] = _product.Skus[0].StockBucket == "in" ? "https://schema.org/InStock" : "https://schema.org/PreOrder",
-                    ["seller"] = new JsonObject { ["@type"] = "Organization", ["name"] = "A&S GIFIKS" }
-                }
-                : new JsonObject {
-                    ["@type"] = "AggregateOffer",
-                    ["url"] = _canonical,
-                    ["priceCurrency"] = "BAM",
-                    ["offerCount"] = _product.Skus.Count,
-                    ["availability"] = _product.Skus.Any(s => s.StockBucket == "in") ? "https://schema.org/InStock" : "https://schema.org/PreOrder",
-                    ["seller"] = new JsonObject { ["@type"] = "Organization", ["name"] = "A&S GIFIKS" }
-                };
-
-            var productLd = new JsonObject {
-                ["@type"] = "Product",
-                ["name"] = _product.Name,
-                ["description"] = Seo.PlainText(_product.Desc, 0),
-                ["sku"] = _product.Slug,
-                ["category"] = _product.CategoryName,
-                ["brand"] = new JsonObject { ["@type"] = "Brand", ["name"] = _product.BrandName ?? _product.BrandSlug },
-                ["url"] = _canonical,
-                ["offers"] = offers
-            };
-            if (_ogImageRel is not null) productLd["image"] = Seo.OgImage(_ogImageRel);
+        <link rel="canonical" href="@canonical" />
+        @if (!string.IsNullOrWhiteSpace(description))
+        {
+            <meta name="description" content="@description" />
+            <meta property="og:description" content="@description" />
         }
-        @Seo.JsonLd(productLd)
+        <meta property="og:title" content="@($"{_product.Name} — {_product.BrandName ?? _product.BrandSlug}")" />
+        <meta property="og:url" content="@canonical" />
+        <meta property="og:type" content="product" />
+        @Seo.OgImageTags(imagePath, _product.Name)
+        @* Quote-only products have neither a public offer nor published reviews/ratings. *@
         @Seo.JsonLd(new JsonObject {
             ["@type"] = "BreadcrumbList",
-            ["itemListElement"] = new JsonArray(
-                new JsonObject { ["@type"] = "ListItem", ["position"] = 1, ["name"] = "Web Shop", ["item"] = "https://asgifiks.ba/shop" },
-                new JsonObject { ["@type"] = "ListItem", ["position"] = 2, ["name"] = _product.BrandName ?? _product.BrandSlug, ["item"] = _brandUrl },
-                new JsonObject { ["@type"] = "ListItem", ["position"] = 3, ["name"] = _product.CategoryName ?? _product.CategorySlug, ["item"] = _catUrl },
-                new JsonObject { ["@type"] = "ListItem", ["position"] = 4, ["name"] = _product.Name, ["item"] = _canonical }
-            )
+            ["itemListElement"] = new JsonArray(breadcrumbs.Select((item, index) => (JsonNode)new JsonObject {
+                ["@type"] = "ListItem",
+                ["position"] = index + 1,
+                ["name"] = item.Name,
+                ["item"] = SiteUrl.Canonical(item.Path)
+            }).ToArray())
         })
     </HeadContent>
 }
 
 @if (!_initialized)
 {
+    <PageTitle>Proizvod — Web Shop</PageTitle>
     <div class="asg-wrap" style="padding:80px 0;color:var(--asg-muted);font-family:var(--asg-mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase">
         Učitavanje...
     </div>
 }
 else if (_product is null)
 {
-    <div class="asg-wrap" style="padding:80px 0;color:var(--asg-muted)">Proizvod nije pronađen.</div>
+    <NotFound />
 }
 else
 {
@@ -161,81 +146,95 @@ else
                         </div>
                     }
 
-                    @if (_product.Options.Count > 0)
+                    @if (_product.Skus.Count == 0)
                     {
-                        <div class="asg-pdp-options">
-                            @foreach (var opt in _product.Options)
-                            {
-                                <div class="asg-pdp-opt">
-                                    <h6>@opt.Name</h6>
-                                    <div class="asg-pdp-opt-vals">
-                                        @foreach (var val in opt.Values)
-                                        {
-                                            var v = val;
-                                            var isActive = _selected.TryGetValue(opt.Name, out var sel) && sel == v;
-                                            var avail = ShopFormatting.IsAvailable(_product, _selected, opt.Name, v);
-                                            <button class="asg-pdp-opt-val @(isActive ? "active" : "") @(!avail ? "unavailable" : "")"
-                                                    @onclick="() => SetOpt(opt.Name, v)"
-                                                    disabled="@(!avail)">@val</button>
-                                        }
-                                    </div>
-                                </div>
-                            }
+                        <div class="asg-pdp-buybar">
+                            <div class="asg-pdp-price">
+                                <span class="label">Cijena</span>
+                                <span class="val">Na upit</span>
+                            </div>
+                            <a class="asg-btn asg-btn-pri" href="@($"/contact?upit=proizvod&proizvod={Uri.EscapeDataString(_product.Name)}")">Zatraži ponudu</a>
                         </div>
                     }
-
-                    <div class="asg-pdp-stock">
-                        <span class="dot" style="background:@stockColor"></span>
-                        @stockLabel
-                        @if (currentSku is not null && !string.IsNullOrEmpty(currentSku.Sku))
+                    else
+                    {
+                        @if (_product.Options.Count > 0)
                         {
-                            <span style="color:var(--asg-muted);margin-left:8px">· SKU @currentSku.Sku</span>
-                        }
-                    </div>
-
-                    <div class="asg-pdp-buybar">
-                        @* No figure on the PDP either — see ShopProductCard.
-                           The unit is still worth showing so the enquiry is
-                           unambiguous about what is being priced. *@
-                        <div class="asg-pdp-price">
-                            <span class="label">Cijena</span>
-                            @if (currentSku is not null)
-                            {
-                                <span class="val">Na upit</span>
-                                @if (!string.IsNullOrWhiteSpace(currentSku.Uom))
+                            <div class="asg-pdp-options">
+                                @foreach (var opt in _product.Options)
                                 {
-                                    <span class="uom">po @currentSku.Uom</span>
+                                    <div class="asg-pdp-opt">
+                                        <h6>@opt.Name</h6>
+                                        <div class="asg-pdp-opt-vals">
+                                            @foreach (var val in opt.Values)
+                                            {
+                                                var v = val;
+                                                var isActive = _selected.TryGetValue(opt.Name, out var sel) && sel == v;
+                                                var avail = ShopFormatting.IsAvailable(_product, _selected, opt.Name, v);
+                                                <button class="asg-pdp-opt-val @(isActive ? "active" : "") @(!avail ? "unavailable" : "")"
+                                                        @onclick="() => SetOpt(opt.Name, v)"
+                                                        disabled="@(!avail)">@val</button>
+                                            }
+                                        </div>
+                                    </div>
                                 }
-                            }
-                            else
+                            </div>
+                        }
+
+                        <div class="asg-pdp-stock">
+                            <span class="dot" style="background:@stockColor"></span>
+                            @stockLabel
+                            @if (currentSku is not null && !string.IsNullOrEmpty(currentSku.Sku))
                             {
-                                <span class="uom">Odaberite varijantu</span>
+                                <span style="color:var(--asg-muted);margin-left:8px">· SKU @currentSku.Sku</span>
                             }
                         </div>
-                        <div class="asg-pdp-qty">
-                            <button type="button" @onclick="DecrQty">−</button>
-                            <input type="number" value="@_qty" min="1"
-                                   @onchange="@(e => _qty = Math.Max(1, int.TryParse(e.Value?.ToString(), out var v) ? v : 1))" />
-                            <button type="button" @onclick="() => _qty++">+</button>
+
+                        <div class="asg-pdp-buybar">
+                            @* No figure on the PDP either — see ShopProductCard.
+                               The unit is still worth showing so the enquiry is
+                               unambiguous about what is being priced. *@
+                            <div class="asg-pdp-price">
+                                <span class="label">Cijena</span>
+                                @if (currentSku is not null)
+                                {
+                                    <span class="val">Na upit</span>
+                                    @if (!string.IsNullOrWhiteSpace(currentSku.Uom))
+                                    {
+                                        <span class="uom">po @currentSku.Uom</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="uom">Odaberite varijantu</span>
+                                }
+                            </div>
+                            <div class="asg-pdp-qty">
+                                <button type="button" @onclick="DecrQty">−</button>
+                                <input type="number" value="@_qty" min="1"
+                                       @onchange="@(e => _qty = Math.Max(1, int.TryParse(e.Value?.ToString(), out var v) ? v : 1))" />
+                                <button type="button" @onclick="() => _qty++">+</button>
+                            </div>
+                            <button class="asg-btn asg-btn-pri" @onclick="AddToCart" disabled="@(currentSku is null || _addingToCart)">
+                                @if (_added)
+                                {
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M5 12 L10 17 L19 7"/></svg>
+                                    <span>Dodano</span>
+                                }
+                                else if (_isLoggedIn)
+                                {
+                                    <span>U korpu</span>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="width:14px;height:14px"><path d="M5 12 H19 M13 6 L19 12 L13 18"/></svg>
+                                }
+                                else
+                                {
+                                    <span>Prijavi se za narudžbu</span>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="width:14px;height:14px"><path d="M5 12 H19 M13 6 L19 12 L13 18"/></svg>
+                                }
+                            </button>
                         </div>
-                        <button class="asg-btn asg-btn-pri" @onclick="AddToCart" disabled="@(currentSku is null || _addingToCart)">
-                            @if (_added)
-                            {
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px"><path d="M5 12 L10 17 L19 7"/></svg>
-                                <span>Dodano</span>
-                            }
-                            else if (_isLoggedIn)
-                            {
-                                <span>U korpu</span>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="width:14px;height:14px"><path d="M5 12 H19 M13 6 L19 12 L13 18"/></svg>
-                            }
-                            else
-                            {
-                                <span>Prijavi se za narudžbu</span>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" style="width:14px;height:14px"><path d="M5 12 H19 M13 6 L19 12 L13 18"/></svg>
-                            }
-                        </button>
-                    </div>
+
+                    }
 
                     <div style="display:flex;gap:24px;font-size:13px;color:var(--asg-muted);border-top:1px solid var(--asg-line);padding-top:18px">
                         <div><b style="color:var(--asg-ink);font-weight:600">Tehnička podrška:</b> <a href="tel:+38734352050" style="color:inherit">+387 34 352 050</a></div>
@@ -335,6 +334,7 @@ else
 
 @code {
     [Inject] ShopCatalogService Catalog { get; set; } = default!;
+    [Inject] PageStatus PageStatus { get; set; } = default!;
     [Inject] CurrentUser CurrentUser { get; set; } = default!;
     [Inject] IMediator Mediator { get; set; } = default!;
     [Inject] NavigationManager Nav { get; set; } = default!;
@@ -400,6 +400,9 @@ else
         }
 
         _product = _detail?.Product;
+        if (_product is null)
+            PageStatus.NotFound();
+
         _selected = [];
         if (_product is not null && _product.Skus.Count > 0)
         {

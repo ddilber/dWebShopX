@@ -8,7 +8,6 @@ Disallow: /register
 Disallow: /register-success
 Disallow: /order-confirmation
 Disallow: /access-denied
-Disallow: /not-found
 Disallow: /Error
 Disallow: /logout
 

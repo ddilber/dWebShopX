@@ -2,10 +2,12 @@
 @layout MainLayout
 @rendermode InteractiveServer
 @inject IConfiguration Configuration
+@inject dWebShop.Application.Services.IEmailService EmailService
+@inject ILogger<Contact> Log
 
 <PageTitle>Kontakt — A&amp;S GIFIKS</PageTitle>
 <HeadContent>
-    <link rel="canonical" href="https://asgifiks.ba/contact" />
+    <link rel="canonical" href="@SiteUrl.Canonical("/contact")" />
     <meta name="description" content="Kontaktirajte ASGifiks — Tomislavgrad, BiH. Pošaljite upit za STO, XYPEX, CORTEC i MANORTEQ sisteme; odgovor inženjera u 24h." />
     <meta property="og:title" content="Kontakt — A&amp;S GIFIKS" />
     <meta property="og:description" content="Tomislavgrad, +387 34 352 050, info@asgifiks.ba. Inženjer odgovara u 24 sata." />
@@ -64,7 +66,7 @@
                 {
                     <div class="asg-success">
                         <h4>Hvala — primili smo poruku.</h4>
-                        <p>Inženjer dežurni za vašu kategoriju upita javit će se u roku od 24 sata na <b>@_email</b>.</p>
+                        <p>Inženjer dežurni za vašu kategoriju upita javit će se u roku od 24 sata na <b>@_submittedEmail</b>.</p>
                         <button class="asg-btn asg-btn-sec" style="align-self:flex-start; margin-top:12px;" @onclick="ResetForm">
                             Pošalji još jedan upit
                         </button>
@@ -72,11 +74,19 @@
                 }
                 else
                 {
-                    <form @onsubmit="Submit" novalidate>
+                    <form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
+                        @if (_sendFailed)
+                        {
+                            <p class="asg-field-error" role="alert">Upit nije poslan. Pokušajte ponovno ili nam pišite na <a href="mailto:info@asgifiks.ba">info@asgifiks.ba</a>.</p>
+                        }
+                        @if (_errors.TryGetValue("details", out var detailsError))
+                        {
+                            <p class="asg-field-error" role="alert">@detailsError</p>
+                        }
                         <div class="asg-cform-row">
                             <div class="asg-field">
                                 <label class="asg-label">Ime i prezime *</label>
-                                <input class="asg-input" @bind="_name" placeholder="Vaše ime" />
+                                <input class="asg-input" @bind="_name" maxlength="120" placeholder="Vaše ime" />
                                 @if (_errors.ContainsKey("name"))
                                 {
                                     <div class="asg-field-error">@_errors["name"]</div>
@@ -84,13 +94,13 @@
                             </div>
                             <div class="asg-field">
                                 <label class="asg-label">Firma</label>
-                                <input class="asg-input" @bind="_company" placeholder="Naziv firme (opcionalno)" />
+                                <input class="asg-input" @bind="_company" maxlength="160" placeholder="Naziv firme (opcionalno)" />
                             </div>
                         </div>
                         <div class="asg-cform-row">
                             <div class="asg-field">
                                 <label class="asg-label">Email *</label>
-                                <input class="asg-input" type="email" @bind="_email" placeholder="ime@domena.ba" />
+                                <input class="asg-input" type="email" @bind="_email" maxlength="254" placeholder="ime@domena.ba" />
                                 @if (_errors.ContainsKey("email"))
                                 {
                                     <div class="asg-field-error">@_errors["email"]</div>
@@ -98,7 +108,7 @@
                             </div>
                             <div class="asg-field">
                                 <label class="asg-label">Telefon</label>
-                                <input class="asg-input" @bind="_phone" placeholder="+387 ..." />
+                                <input class="asg-input" @bind="_phone" maxlength="40" placeholder="+387 ..." />
                             </div>
                         </div>
                         <div class="asg-field">
@@ -114,15 +124,15 @@
                         </div>
                         <div class="asg-field">
                             <label class="asg-label">Poruka *</label>
-                            <textarea class="asg-input" @bind="_message" rows="5"
+                            <textarea class="asg-input" @bind="_message" rows="5" maxlength="4000"
                                       placeholder="Kratko opišite projekat — tip objekta, lokacija, površina, željeni sistem..."></textarea>
                             @if (_errors.ContainsKey("message"))
                             {
                                 <div class="asg-field-error">@_errors["message"]</div>
                             }
                         </div>
-                        <button type="submit" class="asg-btn asg-btn-pri">
-                            Pošalji upit
+                        <button type="submit" class="asg-btn asg-btn-pri" disabled="@(!_interactive || _sending)">
+                            @(_sending ? "Slanje…" : "Pošalji upit")
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M5 12h14M13 5l7 7-7 7" />
                             </svg>
@@ -253,7 +263,17 @@
     private string _subject = "Tehnička konsultacija";
     private string _message = "";
     private bool _sent = false;
+    private bool _interactive;
+    private bool _sending;
+    private bool _sendFailed;
+    private string _submittedEmail = "";
     private Dictionary<string, string> _errors = new();
+
+    [SupplyParameterFromQuery(Name = "upit")]
+    public string? Inquiry { get; set; }
+
+    [SupplyParameterFromQuery(Name = "proizvod")]
+    public string? InquiryProduct { get; set; }
 
     private const string MapQuery = "A&S GIFIKS, Zaobilaznica 041, 80240 Tomislavgrad, BiH";
     private string _mapSrc = "";
@@ -266,23 +286,84 @@
             : $"https://www.google.com/maps?q={Uri.EscapeDataString(MapQuery)}&output=embed";
     }
 
-    private void Submit()
+    protected override void OnParametersSet()
     {
+        if (!string.IsNullOrEmpty(_message))
+            return;
+
+        if (Inquiry == "xypex")
+        {
+            _subject = "Ponuda za projekat";
+            _message = "Zanima me ponuda za XYPEX hidroizolaciju.\n\n";
+        }
+        else if (Inquiry == "proizvod" && InquiryProduct is { Length: > 0 and <= 300 } product)
+        {
+            _subject = "Ponuda za projekat";
+            _message = $"Zanima me ponuda za {product}.\n\n";
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _interactive = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_sending || _sent)
+            return;
+
+        _sendFailed = false;
         _errors = new();
         if (string.IsNullOrWhiteSpace(_name)) _errors["name"] = "Ime je obavezno";
+        else if (_name.Length > 120 || _name.Contains('\r') || _name.Contains('\n')) _errors["name"] = "Unesite ime do 120 znakova";
         if (string.IsNullOrWhiteSpace(_email)) _errors["email"] = "Email je obavezan";
-        else if (!System.Text.RegularExpressions.Regex.IsMatch(_email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+        else if (_email.Length > 254 || !System.Net.Mail.MailAddress.TryCreate(_email, out var address) || address.Address != _email)
             _errors["email"] = "Email nije validan";
         if (string.IsNullOrWhiteSpace(_message) || _message.Trim().Length < 10)
             _errors["message"] = "Poruka treba biti barem 10 znakova";
 
-        if (_errors.Count == 0)
+        if (_message.Length > 4000)
+            _errors["message"] = "Poruka može sadržavati najviše 4000 znakova";
+        if (_phone.Length > 40 || _company.Length > 160)
+            _errors["details"] = "Provjerite duljinu telefona i naziva firme.";
+        if (_errors.Count > 0)
+            return;
+
+        _sending = true;
+        try
+        {
+            var recipient = Configuration["Email:ContactRecipient"];
+            var message = $"Tip upita: {_subject}\nFirma: {_company.Trim()}\n\n{_message.Trim()}";
+            var email = _email;
+            await EmailService.SendContactFormAsync(
+                string.IsNullOrWhiteSpace(recipient) ? "info@asgifiks.ba" : recipient,
+                _name.Trim(), email, _phone.Trim(), message);
+            _submittedEmail = email;
             _sent = true;
+            var source = Inquiry is "xypex" or "proizvod" ? Inquiry : "contact";
+            Log.LogInformation("Contact inquiry delivered from {InquirySource}", source);
+        }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Contact form delivery failed");
+            _sendFailed = true;
+        }
+        finally
+        {
+            _sending = false;
+        }
     }
 
     private void ResetForm()
     {
         _sent = false;
+        _submittedEmail = "";
+        _sendFailed = false;
         _name = _email = _phone = _company = _message = "";
         _subject = "Tehnička konsultacija";
         _errors = new();

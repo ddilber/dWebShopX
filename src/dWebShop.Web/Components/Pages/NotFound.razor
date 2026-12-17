@@ -1,7 +1,11 @@
 @page "/not-found"
 @layout MainLayout
+@inject dWebShop.Web.Services.PageStatus Status
 
 <PageTitle>Stranica nije pronađena — ASGifiks</PageTitle>
+<HeadContent>
+    <meta name="robots" content="noindex,follow" />
+</HeadContent>
 
 <div class="container" style="padding: 6rem 20px; text-align: center;">
     <div style="font-size: 6rem; font-weight: 800; color: var(--color-primary); line-height: 1;">404</div>
@@ -15,3 +19,7 @@
         <a href="/contact" class="btn btn-outline">Kontaktirajte Nas</a>
     </div>
 </div>
+
+@code {
+    protected override void OnInitialized() => Status.NotFound();
+}

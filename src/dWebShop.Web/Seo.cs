@@ -39,12 +39,6 @@ public static partial class Seo
         WriteIndented = false,
     };
 
-    public static string Canonical(string path)
-    {
-        if (string.IsNullOrEmpty(path)) return BaseUrl + "/";
-        return path.StartsWith("http") ? path : BaseUrl + (path.StartsWith('/') ? path : "/" + path);
-    }
-
     // Absolute URL to the JPEG rendition of a stored image, served by the /og
     // endpoint (social crawlers don't render the source WebP reliably). A null
     // or empty path resolves to the site-wide default image.

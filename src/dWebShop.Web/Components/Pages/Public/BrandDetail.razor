@@ -1,10 +1,11 @@
 @page "/brands/{Slug}"
 @layout MainLayout
+@inject dWebShop.Web.Services.PageStatus PageStatus
 
-<PageTitle>@(_brand?.Name ?? "Brand") — A&amp;S GIFIKS</PageTitle>
 @if (_brand is not null)
 {
-    var canonical = $"https://asgifiks.ba/brands/{_brand.Key}";
+    var canonical = SiteUrl.Canonical($"/brands/{_brand.Key}");
+    <PageTitle>@_brand.Name — @_brand.Tagline u BiH | A&amp;S GIFIKS</PageTitle>
     <HeadContent>
         <link rel="canonical" href="@canonical" />
         <meta name="description" content="@($"{_brand.Name} ({_brand.Origin}{(HasSince ? $", od {_brand.Since}" : "")}) — {_brand.Tagline}. {_brand.Desc}")" />
@@ -24,8 +25,8 @@
         @Seo.JsonLd(new JsonObject {
             ["@type"] = "BreadcrumbList",
             ["itemListElement"] = new JsonArray(
-                new JsonObject { ["@type"] = "ListItem", ["position"] = 1, ["name"] = "Početna", ["item"] = "https://asgifiks.ba/" },
-                new JsonObject { ["@type"] = "ListItem", ["position"] = 2, ["name"] = "Brendovi", ["item"] = "https://asgifiks.ba/brands" },
+                new JsonObject { ["@type"] = "ListItem", ["position"] = 1, ["name"] = "Početna", ["item"] = SiteUrl.Canonical("/") },
+                new JsonObject { ["@type"] = "ListItem", ["position"] = 2, ["name"] = "Brendovi", ["item"] = SiteUrl.Canonical("/brands") },
                 new JsonObject { ["@type"] = "ListItem", ["position"] = 3, ["name"] = _brand.Name, ["item"] = canonical }
             )
         })
@@ -36,9 +37,7 @@
 
 @if (_brand == null)
 {
-    <div style="padding:80px 48px; text-align:center;">
-        <p>Brand nije pronađen. <a href="/brands">Nazad na brendove</a></p>
-    </div>
+    <NotFound />
 }
 else
 {
@@ -125,6 +124,10 @@ else
                             <path d="M5 12h14M13 5l7 7-7 7" />
                         </svg>
                     </a>
+                    @if (TechnicalGuideSlugs.Contains(_brand.Key))
+                    {
+                        <a href="/brands/@_brand.Key/vodic" class="asg-btn asg-btn-sec">Tehnički vodič za @_brand.Name</a>
+                    }
                 </div>
             </div>
         </div>
@@ -184,6 +187,21 @@ else
             </div>
         </div>
     </section>
+
+    @if (_brand.Key == "xypex")
+    {
+        <section class="asg-section asg-tight">
+            <div class="asg-wrap">
+                <h2 class="asg-h2">Kako dobiti cijenu za XYPEX hidroizolaciju?</h2>
+                <p class="asg-lede">Ponuda ovisi o sustavu, površini i stanju betona. Navedite radi li se o novom objektu ili sanaciji te ima li prodora vode kroz pukotine ili radne spojeve. Ako imate troškovnik ili nacrt, navedite to u upitu.</p>
+                <div style="display:flex; flex-wrap:wrap; gap:12px;">
+                    <a href="/contact?upit=xypex" class="asg-btn asg-btn-pri">Zatraži ponudu</a>
+                    <a href="/shop/xypex" class="asg-btn asg-btn-sec">XYPEX proizvodi</a>
+                    <a href="/projects" class="asg-btn asg-btn-sec">Izvedeni projekti</a>
+                </div>
+            </div>
+        </section>
+    }
 
     <!-- CTA -->
     <section class="asg-section asg-dark asg-tight">
@@ -319,6 +337,14 @@ else
 
     protected override void OnParametersSet()
     {
-        _brand = _allBrands.FirstOrDefault(b => b.Key == Slug?.ToLower());
+        _brand = _allBrands.FirstOrDefault(b => string.Equals(b.Key, Slug, StringComparison.OrdinalIgnoreCase));
+        if (_brand is null)
+            PageStatus.NotFound();
     }
+
+    internal static IEnumerable<string> PublicSlugs => _allBrands.Select(brand => brand.Key);
+    internal static IReadOnlyList<string> TechnicalGuideSlugs { get; } = ["sto", "xypex", "cortec"];
+
+    internal static string? FindBrandName(string slug) =>
+        _allBrands.FirstOrDefault(brand => string.Equals(brand.Key, slug, StringComparison.OrdinalIgnoreCase))?.Name;
 }
