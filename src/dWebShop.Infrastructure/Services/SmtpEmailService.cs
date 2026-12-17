@@ -44,12 +44,12 @@ public class SmtpEmailService : IEmailService
     {
         var subject = $"Contact form message from {senderName}";
         var body = $"<p>A visitor has submitted the contact form.</p>" +
-                   $"<p><strong>Name:</strong> {senderName}<br/>" +
-                   $"<strong>Email:</strong> {senderEmail}<br/>" +
-                   $"<strong>Phone:</strong> {(string.IsNullOrWhiteSpace(phone) ? "—" : phone)}</p>" +
+                   $"<p><strong>Name:</strong> {System.Net.WebUtility.HtmlEncode(senderName)}<br/>" +
+                   $"<strong>Email:</strong> {System.Net.WebUtility.HtmlEncode(senderEmail)}<br/>" +
+                   $"<strong>Phone:</strong> {(string.IsNullOrWhiteSpace(phone) ? "—" : System.Net.WebUtility.HtmlEncode(phone))}</p>" +
                    $"<p><strong>Message:</strong><br/>{System.Net.WebUtility.HtmlEncode(message).Replace("\n", "<br/>")}</p>";
 
-        await SendEmailAsync(adminEmail, subject, body);
+        await SendEmailAsync(adminEmail, subject, body, senderEmail);
     }
 
     public async Task SendOrderConfirmationToClientAsync(string clientEmail, string clientName, Guid orderGuid, IEnumerable<OrderEmailItem> items, decimal total, string deliveryAddress)
@@ -100,7 +100,7 @@ public class SmtpEmailService : IEmailService
         return sb.ToString();
     }
 
-    private async Task SendEmailAsync(string toEmail, string subject, string htmlBody)
+    private async Task SendEmailAsync(string toEmail, string subject, string htmlBody, string? replyTo = null)
     {
         var host = _configuration["Email:Host"] ?? "localhost";
         var port = int.Parse(_configuration["Email:Port"] ?? "25");
@@ -112,6 +112,8 @@ public class SmtpEmailService : IEmailService
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress(senderName, senderEmail));
         message.To.Add(MailboxAddress.Parse(toEmail));
+        if (replyTo is not null)
+            message.ReplyTo.Add(MailboxAddress.Parse(replyTo));
         message.Subject = subject;
         message.Body = new TextPart("html") { Text = htmlBody };
 
