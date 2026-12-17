@@ -58,6 +58,7 @@ else if (_categories is not null)
                 }
                 <FluentTextInput @bind-Value="_editModel.Name" Label="Name" Style="width: 100%" />
                 <FluentTextInput @bind-Value="_editModel.Slug" Label="Slug" Style="width: 100%" />
+                <FluentTextArea @bind-Value="_editModel.Description" Label="Description" Rows="4" Style="width: 100%" />
             </div>
             <div class="img-picker-footer">
                 <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@_saving" OnClick="Save">@(_saving ? "Saving…" : "Save")</FluentButton>
@@ -89,8 +90,7 @@ else if (_categories is not null)
 
     private void OpenEdit(CategoryDto category)
     {
-        // Description, parent and brand aren't editable here, but the update
-        // command overwrites them, so carry the stored values through.
+        // Carry through the parent and brand because this dialog doesn't edit them.
         _editModel = new()
         {
             Id = category.Id, Name = category.Name, Slug = category.Slug, Description = category.Description,
@@ -112,7 +112,7 @@ else if (_categories is not null)
         try
         {
             if (_editModel.Id == 0)
-                await Mediator.Send(new CreateCategoryCommand(_editModel.Name, _editModel.Slug, "", null, null));
+                await Mediator.Send(new CreateCategoryCommand(_editModel.Name, _editModel.Slug, _editModel.Description, null, null));
             else
                 await Mediator.Send(new UpdateCategoryCommand(_editModel.Id, _editModel.Name, _editModel.Slug,
                     _editModel.Description, _editModel.ParentCategoryId, _editModel.BrandId));
